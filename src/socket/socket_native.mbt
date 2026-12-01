@@ -79,7 +79,7 @@ pub async fn Tcp::connect(addr : Addr) -> Tcp {
   Tcp::{
     write_controller: @io.BinaryWriterController(),
     read_controller: @io.BinaryReaderController(),
-    addr: addr_from_async(inner.addr),
+    addr: addr_from_async(inner.local_addr()),
     inner,
   }
 }
@@ -99,7 +99,7 @@ pub async fn Tcp::connect_to_host(
   Tcp::{
     write_controller: @io.BinaryWriterController(),
     read_controller: @io.BinaryReaderController(),
-    addr: addr_from_async(inner.addr),
+    addr: addr_from_async(inner.local_addr()),
     inner,
   }
 }
@@ -130,7 +130,7 @@ impl @io.BinaryReaderImpl for Tcp with fn raw_read_impl(
   offset~,
   max_len~,
 ) {
-  self.inner.read_into(buf, offset~, max_len~)
+  self.inner.read_into(buf.mut_view(start=offset, end=offset + max_len))
 }
 
 ///|
@@ -164,7 +164,7 @@ pub async fn TcpServer::TcpServer(
     dual_stack?,
     reuse_addr?,
   )
-  TcpServer::{ addr: addr_from_async(inner.addr), inner, }
+  TcpServer::{ addr: addr_from_async(inner.local_addr()), inner, }
 }
 
 ///|
@@ -185,15 +185,15 @@ pub fn TcpServer::addr(self : TcpServer) -> Addr {
 
 ///|
 pub async fn TcpServer::accept(self : TcpServer) -> (Tcp, Addr) {
-  let (conn, peer) = self.inner.accept()
+  let conn = self.inner.accept()
   (
     Tcp::{
       write_controller: @io.BinaryWriterController(),
       read_controller: @io.BinaryReaderController(),
-      addr: addr_from_async(conn.addr),
+      addr: addr_from_async(conn.local_addr()),
       inner: conn,
     },
-    addr_from_async(peer),
+    addr_from_async(conn.remote_addr()),
   )
 }
 
@@ -205,15 +205,15 @@ pub async fn TcpServer::run_forever(
   max_connections? : Int32,
 ) -> Unit {
   self.inner.run_forever(
-    (conn, peer) => {
+    conn => {
       f(
         Tcp::{
           write_controller: @io.BinaryWriterController(),
           read_controller: @io.BinaryReaderController(),
-          addr: addr_from_async(conn.addr),
+          addr: addr_from_async(conn.local_addr()),
           inner: conn,
         },
-        addr_from_async(peer),
+        addr_from_async(conn.remote_addr()),
       )
     },
     allow_failure?,
@@ -235,7 +235,7 @@ pub async fn UdpClient::UdpClient(addr : Addr) -> UdpClient {
       _ => abort("@socket.UdpClient: invalid address")
     },
   )
-  UdpClient::{ addr: addr_from_async(inner.addr), inner, }
+  UdpClient::{ addr: addr_from_async(inner.local_addr()), inner, }
 }
 
 ///|
@@ -266,7 +266,9 @@ pub async fn UdpClient::recv(
   offset? : Int32,
   max_len? : Int32,
 ) -> Int32 {
-  self.inner.recv_into(buf, offset?, max_len?)
+  let start = offset.unwrap_or(0)
+  let len = max_len.unwrap_or(buf.length() - start)
+  self.inner.recv_into(buf.mut_view(start~, end=start + len))
 }
 
 ///|
@@ -276,7 +278,11 @@ pub async fn UdpClient::recvfrom(
   offset? : Int32,
   max_len? : Int32,
 ) -> (Int32, Addr) {
-  let (n, addr) = self.inner.recv_into_with_addr(buf, offset?, max_len?)
+  let start = offset.unwrap_or(0)
+  let len = max_len.unwrap_or(buf.length() - start)
+  let (n, addr) = self.inner.recv_into_with_addr(
+    buf.mut_view(start~, end=start + len),
+  )
   (n, addr_from_async(addr))
 }
 
@@ -287,7 +293,9 @@ pub async fn UdpClient::send(
   offset? : Int32,
   len? : Int32,
 ) -> Unit {
-  self.inner.send(buf, offset?, len?)
+  let start = offset.unwrap_or(0)
+  let len = len.unwrap_or(buf.length() - start)
+  self.inner.send(buf[start:start + len])
 }
 
 ///|
@@ -337,7 +345,7 @@ pub async fn UdpServer::UdpServer(addr : Addr, dual_stack? : Bool) -> UdpServer 
     },
     dual_stack?,
   )
-  UdpServer::{ addr: addr_from_async(inner.addr), inner, }
+  UdpServer::{ addr: addr_from_async(inner.local_addr()), inner, }
 }
 
 ///|
@@ -360,7 +368,7 @@ pub async fn UdpServer::multicast(
       None => None
     },
   )
-  UdpServer::{ addr: addr_from_async(inner.addr), inner, }
+  UdpServer::{ addr: addr_from_async(inner.local_addr()), inner, }
 }
 
 ///|
@@ -386,7 +394,9 @@ pub async fn UdpServer::recvfrom(
   offset? : Int32,
   max_len? : Int32,
 ) -> (Int32, Addr) {
-  let (n, addr) = self.inner.recv_into(buf, offset?, max_len?)
+  let start = offset.unwrap_or(0)
+  let len = max_len.unwrap_or(buf.length() - start)
+  let (n, addr) = self.inner.recv_into(buf.mut_view(start~, end=start + len))
   (n, addr_from_async(addr))
 }
 
@@ -398,13 +408,13 @@ pub async fn UdpServer::sendto(
   offset? : Int32,
   len? : Int32,
 ) -> Unit {
+  let start = offset.unwrap_or(0)
+  let len = len.unwrap_or(buf.length() - start)
   self.inner.send(
-    buf,
+    buf[start:start + len],
     addr.to_async() catch {
       _ => abort("@socket.UdpServer::sendto: invalid address")
     },
-    offset?,
-    len?,
   )
 }
 
@@ -415,7 +425,7 @@ pub fn UdpServer::join_multicast_group(
   interface_addr? : Addr,
 ) -> Unit raise {
   self.inner.join_multicast_group(
-    multi_addr.to_async(),
+    multi_addr.to_async().ip,
     interface_addr?=match interface_addr {
       Some(addr) => Some(addr.to_async().ip)
       None => None
@@ -429,7 +439,7 @@ pub fn UdpServer::join_multicast_group_v6(
   multi_addr : Addr,
   interface? : String,
 ) -> Unit raise {
-  self.inner.join_multicast_group_v6(multi_addr.to_async(), interface?)
+  self.inner.join_multicast_group_v6(multi_addr.to_async().ip, interface?)
 }
 
 ///|

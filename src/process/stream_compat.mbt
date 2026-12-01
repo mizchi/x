@@ -5,7 +5,9 @@ pub async fn ReadFromProcess::read(
   offset? : Int32,
   max_len? : Int32,
 ) -> Int32 {
-  @async_io.BinaryReader::read_into(self, buf, offset?, max_len?)
+  let start = offset.unwrap_or(0)
+  let len = max_len.unwrap_or(buf.length() - start)
+  @async_io.BinaryReader::read_into(self, buf.mut_view(start~, end=start + len))
 }
 
 ///|

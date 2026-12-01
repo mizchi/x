@@ -20,13 +20,34 @@ fn map_parse_error(e : @upstream.ParseError) -> ParseError {
 
 ///|
 /// Parses a JSON document into a `Json` value. `max_nesting_depth` defaults to
-/// 1024, matching `moonbitlang/core/json`.
+/// 1024.
 pub fn parse(
   input : StringView,
   max_nesting_depth~ : Int32 = 1024,
 ) -> Json raise ParseError {
-  @upstream.parse(input, max_nesting_depth~) catch {
-    e => raise map_parse_error(e)
+  let parsed = @upstream.parse(input) catch { e => raise map_parse_error(e) }
+  enforce_depth_limit(parsed, max_nesting_depth)
+  parsed
+}
+
+///|
+// RC1 switches to a stack-safe parser for deeply nested input. Check the
+// wrapper's depth limit explicitly, keeping one iterator per container.
+fn enforce_depth_limit(json : Json, max_depth : Int32) -> Unit raise ParseError {
+  let stack = [Iter::singleton(json)]
+  while stack.last() is Some(current) {
+    match current.next() {
+      None => ignore(stack.pop())
+      Some(Array(items)) => {
+        guard stack.length() <= max_depth else { raise DepthLimitExceeded }
+        stack.push(items.iter())
+      }
+      Some(Object(entries)) => {
+        guard stack.length() <= max_depth else { raise DepthLimitExceeded }
+        stack.push(entries.values())
+      }
+      Some(_) => ()
+    }
   }
 }
 

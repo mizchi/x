@@ -59,7 +59,7 @@ pub async fn Tls::read(Self, FixedArray[Byte], offset? : Int32, max_len? : Int32
 pub async fn Tls::read_all(Self) -> &@data.Data
 pub async fn Tls::read_at_least(Self, Int32) -> Bytes raise @io.ReaderError
 pub async fn Tls::read_exactly(Self, Int32) -> Bytes raise @io.ReaderError
-pub async fn Tls::read_into(Self, FixedArray[Byte], offset? : Int32, max_len? : Int32) -> Int32 raise @io.ReaderError
+pub async fn Tls::read_into(Self, MutArrayView[Byte]) -> Int32 raise @io.ReaderError
 pub async fn Tls::read_some(Self, max_len? : Int32) -> Bytes?
 pub async fn Tls::read_until(Self, StringView) -> String?
 pub async fn[Inner : @io.BinaryReader + @io.BinaryWriter] Tls::server(Inner, private_key_file~ : String, private_key_type~ : X509FileType, certificate_file~ : String, certificate_type~ : X509FileType) -> Self

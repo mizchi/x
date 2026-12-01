@@ -33,10 +33,10 @@ async test "from_http_server accepts x/http server connection" {
 async test "websocket text echo" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -69,10 +69,10 @@ async test "websocket text echo" {
 async test "websocket binary echo" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -112,10 +112,10 @@ async test "websocket binary echo" {
 async test "websocket multiple messages" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -156,12 +156,12 @@ async test "websocket multiple messages" {
 async test "smoke: text echo matches upstream" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       // Accept two connections sequentially
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         let request = conn.read_request()
         let ws = @async_ws.from_http_server(request, conn)
         for ;; {
@@ -207,11 +207,11 @@ async test "smoke: text echo matches upstream" {
 async test "smoke: binary echo matches upstream" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         let request = conn.read_request()
         let ws = @async_ws.from_http_server(request, conn)
         for ;; {
@@ -259,12 +259,12 @@ async test "smoke: binary echo matches upstream" {
 async test "smoke: close code matches upstream" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       // Server sends close with GoingAway code to each client
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         let request = conn.read_request()
         let ws = @async_ws.from_http_server(request, conn)
         ws.send_close(code=@async_ws.GoingAway)
@@ -310,11 +310,11 @@ async test "smoke: close code matches upstream" {
 async test "smoke: multiple messages match upstream" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         let request = conn.read_request()
         let ws = @async_ws.from_http_server(request, conn)
         for ;; {
@@ -367,11 +367,11 @@ async test "smoke: multiple messages match upstream" {
 async test "smoke: mixed text and binary match upstream" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         let request = conn.read_request()
         let ws = @async_ws.from_http_server(request, conn)
         for ;; {
@@ -428,10 +428,10 @@ async test "smoke: mixed text and binary match upstream" {
 async test "websocket empty string" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -464,10 +464,10 @@ async test "websocket empty string" {
 async test "websocket unicode text" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -505,10 +505,10 @@ async test "websocket unicode text" {
 async test "websocket empty binary" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -542,10 +542,10 @@ async test "websocket empty binary" {
 async test "websocket large binary" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -583,10 +583,10 @@ async test "websocket large binary" {
 async test "websocket close with reason" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -613,10 +613,10 @@ async test "websocket close with reason" {
 async test "websocket close with custom code" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -642,10 +642,10 @@ async test "websocket invalid handshake" {
   // Connecting to a non-WebSocket HTTP endpoint should raise InvalidHandshake
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       // Read request but don't upgrade - just close
       ignore(conn.read_request())
@@ -667,10 +667,10 @@ async test "websocket invalid handshake" {
 async test "websocket server-initiated close" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)
@@ -710,10 +710,10 @@ async test "websocket server-initiated close" {
 async test "websocket close with code" {
   @async.with_task_group(group => {
     let server = @http_server.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let request = conn.read_request()
       let ws = @async_ws.from_http_server(request, conn)

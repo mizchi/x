@@ -27,7 +27,7 @@ pub async fn[R : @io.BinaryReader] Decoder::read(Self[R], FixedArray[Byte], offs
 pub async fn[R : @io.BinaryReader] Decoder::read_all(Self[R]) -> &@data.Data
 pub async fn[R : @io.BinaryReader] Decoder::read_at_least(Self[R], Int32) -> Bytes raise @io.ReaderError
 pub async fn[R : @io.BinaryReader] Decoder::read_exactly(Self[R], Int32) -> Bytes raise @io.ReaderError
-pub async fn[R : @io.BinaryReader] Decoder::read_into(Self[R], FixedArray[Byte], offset? : Int32, max_len? : Int32) -> Int32 raise @io.ReaderError
+pub async fn[R : @io.BinaryReader] Decoder::read_into(Self[R], MutArrayView[Byte]) -> Int32 raise @io.ReaderError
 pub async fn[R : @io.BinaryReader] Decoder::read_some(Self[R], max_len? : Int32) -> Bytes?
 pub async fn[R : @io.BinaryReader] Decoder::read_until(Self[R], StringView) -> String?
 pub impl[R : @io.BinaryReader] @io.BinaryReader for Decoder[R]
@@ -43,6 +43,8 @@ pub async fn[W : @io.BinaryWriter] Encoder::write(Self[W], &@data.Data) -> Unit
 pub async fn[W : @io.BinaryWriter] Encoder::write_once(Self[W], Bytes, offset~ : Int32, len~ : Int32) -> Int32
 pub async fn[W : @io.BinaryWriter] Encoder::write_reader(Self[W], &@io.BinaryReader) -> Unit
 pub impl[W : @io.BinaryWriter] @io.BinaryWriter for Encoder[W]
+
+type HeaderWriter[W]
 
 // Type aliases
 

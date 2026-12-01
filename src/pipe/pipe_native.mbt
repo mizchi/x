@@ -96,7 +96,7 @@ impl @io.BinaryReaderImpl for PipeRead with fn raw_read_impl(
   offset~,
   max_len~,
 ) {
-  self.inner.read_into(buf, offset~, max_len~)
+  self.inner.read_into(buf.mut_view(start=offset, end=offset + max_len))
 }
 
 ///|

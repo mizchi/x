@@ -1,7 +1,7 @@
 ///|
 pub struct Decoder[R] {
   priv read_controller : @io.BinaryReaderController
-  priv inner : @async_gzip.Decoder[R]
+  priv inner : @core_gzip.StreamDecoder[R]
 }
 
 ///|
@@ -9,7 +9,7 @@ pub struct Decoder[R] {
 pub fn[R] Decoder::Decoder(inner : R) -> Decoder[R] {
   Decoder::{
     read_controller: @io.BinaryReaderController(),
-    inner: @async_gzip.Decoder(inner),
+    inner: @core_gzip.StreamDecoder(inner),
   }
 }
 
@@ -27,13 +27,79 @@ impl[R : @io.BinaryReader] @io.BinaryReaderImpl for Decoder[R] with fn raw_read_
   offset~,
   max_len~,
 ) {
-  self.inner.read_into(dst, offset~, max_len~)
+  self.inner.read_into(dst.mut_view(start=offset, end=offset + max_len))
 }
+
+///|
+// Core's StreamEncoder fixes the header fields. Replace the metadata bytes
+// as they leave the encoder to preserve the options on this package's API.
+struct HeaderWriter[W] {
+  inner : W
+  controller : @io.BinaryWriterController
+  mtime : UInt32
+  extra_flags : Byte
+  operating_system : Byte
+  mut header_bytes : Int32
+}
+
+///|
+impl[W : @io.BinaryWriter] @io.BinaryWriterImpl for HeaderWriter[W] with fn name(
+  _self,
+) {
+  "@gzip.HeaderWriter"
+}
+
+///|
+impl[W : @io.BinaryWriter] @io.BinaryWriterImpl for HeaderWriter[W] with fn get_controller(
+  self,
+) {
+  self.controller
+}
+
+///|
+impl[W : @io.BinaryWriter] @io.BinaryWriterImpl for HeaderWriter[W] with fn raw_write_impl(
+  self,
+  buf,
+  offset~,
+  len~,
+) {
+  let header_len = if len < 10 - self.header_bytes {
+    len
+  } else {
+    10 - self.header_bytes
+  }
+  if header_len > 0 {
+    let header = Bytes::makei(header_len, i => {
+      let position = self.header_bytes + i
+      match position {
+        4..<=7 => (self.mtime >> (8 * (position - 4))).to_byte()
+        8 => self.extra_flags
+        9 => self.operating_system
+        _ => buf[offset + i]
+      }
+    })
+    self.inner.write(header[:])
+    self.header_bytes += header_len
+    return header_len
+  }
+  self.inner.write(buf[offset:offset + len])
+  len
+}
+
+///|
+impl[W : @io.BinaryWriter] @io.BinaryWriterImpl for HeaderWriter[W] with fn flush_partial_data(
+  self,
+) {
+  @io.BinaryWriter::flush_partial_data(self.inner)
+}
+
+///|
+impl[W : @io.BinaryWriter] @io.BinaryWriter for HeaderWriter[W]
 
 ///|
 pub struct Encoder[W] {
   priv write_controller : @io.BinaryWriterController
-  priv inner : @async_gzip.Encoder[W]
+  priv inner : @core_gzip.StreamEncoder[HeaderWriter[W]]
 }
 
 ///|
@@ -46,7 +112,14 @@ pub fn[W] Encoder::Encoder(
 ) -> Encoder[W] {
   {
     write_controller: @io.BinaryWriterController(),
-    inner: @async_gzip.Encoder(inner, mtime~, extra_flags~, operating_system~),
+    inner: @core_gzip.StreamEncoder({
+      inner,
+      controller: @io.BinaryWriterController(),
+      mtime,
+      extra_flags,
+      operating_system,
+      header_bytes: 0,
+    }),
   }
 }
 

@@ -121,6 +121,23 @@ pub struct Client {
 }
 
 ///|
+fn to_upstream_proxy(client : Client) -> @async_http.Proxy {
+  @async_http.Proxy::custom_tunnel((host, port) => {
+    let conn = client.inner
+    conn.request(@async_http.RequestMethod::Connect, "\{host}:\{port}")
+    let response = conn.end_request()
+    guard response.code >= 200 && response.code < 300 else {
+      raise HttpError::NetworkError(
+        "Proxy CONNECT failed: HTTP \{response.code}",
+      )
+    }
+    conn.skip_response_body()
+    conn.enter_passthrough_mode()
+    conn
+  })
+}
+
+///|
 pub async fn Client::new(
   url : String,
   headers? : Map[String, String],
@@ -128,7 +145,7 @@ pub async fn Client::new(
   verify~ : Bool = true,
   trust? : @tls.TrustedRoot,
 ) -> Client raise HttpError {
-  let proxy = proxy.map(fn(proxy) { proxy.inner })
+  let proxy = proxy.map(to_upstream_proxy)
   let trust = match trust {
     Some(trust) => trust
     None => if verify { @tls.SystemRoot } else { @tls.NoVerification }
@@ -272,7 +289,7 @@ impl @io.BinaryReaderImpl for Client with fn raw_read_impl(
   if self.response_has_no_body {
     0
   } else {
-    self.inner.read_into(buf, offset~, max_len~)
+    self.inner.read_into(buf.mut_view(start=offset, end=offset + max_len))
   }
 }
 
@@ -295,7 +312,7 @@ async fn request_internal(
   body : &@data.Data,
   proxy? : Client,
 ) -> (Response, &@data.Data) raise HttpError {
-  let upstream_proxy = proxy.map(fn(proxy) { proxy.inner })
+  let upstream_proxy = proxy.map(to_upstream_proxy)
   let (resp, body_data) = try {
     match meth {
       "POST" => {
@@ -514,6 +531,7 @@ pub struct Server {
 pub struct ServerConnection {
   priv write_controller : @io.BinaryWriterController
   priv mut read_controller : @io.BinaryReaderController
+  priv mut upstream_request : @async_http.RequestHeader?
   inner : @async_http.ServerConnection
 }
 
@@ -587,12 +605,12 @@ pub async fn Server::new(
 
 ///|
 pub fn Server::port(self : Server) -> Int32 {
-  self.inner.addr.port.to_int()
+  self.inner.local_addr().port.to_int()
 }
 
 ///|
 pub fn Server::addr(self : Server) -> Addr {
-  to_addr(self.inner.addr)
+  to_addr(self.inner.local_addr())
 }
 
 ///|
@@ -617,16 +635,17 @@ pub async fn Server::close_graceful(
 pub async fn Server::accept(
   self : Server,
 ) -> (ServerConnection, Addr) raise HttpError {
-  let (conn, addr) = self.inner.accept() catch {
+  let conn = self.inner.accept() catch {
     err => raise classify_http_error(err.to_string())
   }
   (
     ServerConnection::{
       write_controller: @io.BinaryWriterController(),
       read_controller: @io.BinaryReaderController(),
+      upstream_request: None,
       inner: conn,
     },
-    to_addr(addr),
+    to_addr(conn.remote_addr()),
   )
 }
 
@@ -642,6 +661,7 @@ pub async fn Server::run_forever(
       let wrapped = ServerConnection::{
         write_controller: @io.BinaryWriterController(),
         read_controller: @io.BinaryReaderController(),
+        upstream_request: Some(req),
         inner: conn,
       }
       f(to_request(req), wrapped, wrapped)
@@ -660,7 +680,7 @@ pub fn ServerConnection::close(self : ServerConnection) -> Unit {
 
 ///|
 pub fn ServerConnection::client_addr(self : ServerConnection) -> Addr {
-  to_addr(self.inner.client_addr())
+  to_addr(self.inner.remote_addr())
 }
 
 ///|
@@ -668,10 +688,29 @@ pub async fn ServerConnection::read_request(
   self : ServerConnection,
 ) -> Request raise HttpError {
   self.read_controller = @io.BinaryReaderController()
+  self.upstream_request = None
   let req = self.inner.read_request() catch {
     err => raise classify_http_error(err.to_string())
   }
+  self.upstream_request = Some(req)
   to_request(req)
+}
+
+///|
+/// Recover the core header for a request read from this connection.
+pub fn ServerConnection::upstream_request(
+  self : ServerConnection,
+  request : Request,
+) -> @async_http.RequestHeader? {
+  guard self.upstream_request is Some(header) else { return None }
+  let parsed = to_request(header) catch { _ => return None }
+  if parsed.meth == request.meth &&
+    parsed.path == request.path &&
+    parsed.headers == request.headers {
+    Some(header)
+  } else {
+    None
+  }
 }
 
 ///|
@@ -743,7 +782,7 @@ impl @io.BinaryReaderImpl for ServerConnection with fn raw_read_impl(
   offset~,
   max_len~,
 ) {
-  self.inner.read_into(buf, offset~, max_len~)
+  self.inner.read_into(buf.mut_view(start=offset, end=offset + max_len))
 }
 
 ///|

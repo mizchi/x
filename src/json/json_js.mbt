@@ -135,7 +135,7 @@ fn convert(
 
 ///|
 /// Parses a JSON document into a `Json` value. `max_nesting_depth` defaults to
-/// 1024, matching `moonbitlang/core/json`.
+/// 1024.
 pub fn parse(
   input : StringView,
   max_nesting_depth~ : Int32 = 1024,
@@ -147,7 +147,7 @@ pub fn parse(
     }
     let pos = { line: result.line, column: result.column, }
     let c = if result.ch_code >= 0 {
-      Char::from_int(result.ch_code)
+      result.ch_code.unsafe_to_char()
     } else {
       ' '
     }

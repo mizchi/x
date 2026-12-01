@@ -17,7 +17,7 @@ fn to_async_trust(trust : TrustedRoot) -> @async_tls.TrustedRoot {
 ///|
 fn[T] raise_tls_error(err : Error) -> T raise {
   let message = err.to_string()
-  if err is @async_tls.ConnectionClosed {
+  if err is @io.UnexpectedEof {
     raise ConnectionClosed
   }
   raise TlsError(message)
@@ -163,7 +163,7 @@ impl @io.BinaryReaderImpl for Tls with fn raw_read_impl(
   offset~,
   max_len~,
 ) {
-  self.inner.read_into(buf, offset~, max_len~) catch {
+  self.inner.read_into(buf.mut_view(start=offset, end=offset + max_len)) catch {
     err => raise_tls_error(err)
   }
 }
