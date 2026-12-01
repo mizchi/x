@@ -132,6 +132,10 @@ jobs:
         run: moon check --deny-warn --target ${{ matrix.target }}
         working-directory: ${{ matrix.module == 'x' && '.' || 'fswatch' }}
 
+      - name: Build the Native workspace
+        if: matrix.module == 'fswatch' && matrix.target == 'native'
+        run: moon build --target native
+
       - name: Moon test
         if: matrix.module != 'x' || matrix.target != 'js'
         # mizchi/x keeps its packages under src/*/ (src itself is not a
