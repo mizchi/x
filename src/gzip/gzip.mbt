@@ -72,7 +72,7 @@ impl[W : @io.BinaryWriter] @io.BinaryWriterImpl for HeaderWriter[W] with fn raw_
     let header = Bytes::makei(header_len, i => {
       let position = self.header_bytes + i
       match position {
-        4..=7 => (self.mtime >> (8 * (position - 4))).to_byte()
+        4..<=7 => (self.mtime >> (8 * (position - 4))).to_byte()
         8 => self.extra_flags
         9 => self.operating_system
         _ => buf[offset + i]

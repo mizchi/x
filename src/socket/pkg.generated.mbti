@@ -76,7 +76,7 @@ pub async fn Tcp::read(Self, FixedArray[Byte], offset? : Int32, max_len? : Int32
 pub async fn Tcp::read_all(Self) -> &@data.Data
 pub async fn Tcp::read_at_least(Self, Int32) -> Bytes raise @io.ReaderError
 pub async fn Tcp::read_exactly(Self, Int32) -> Bytes raise @io.ReaderError
-pub async fn Tcp::read_into(Self, FixedArray[Byte], offset? : Int32, max_len? : Int32) -> Int32 raise @io.ReaderError
+pub async fn Tcp::read_into(Self, MutArrayView[Byte]) -> Int32 raise @io.ReaderError
 pub async fn Tcp::read_some(Self, max_len? : Int32) -> Bytes?
 pub async fn Tcp::read_until(Self, StringView) -> String?
 pub async fn Tcp::write(Self, &@data.Data) -> Unit

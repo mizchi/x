@@ -158,7 +158,7 @@ pub async fn atime(
   let time = @async_fs.atime(path, follow_symlink?) catch {
     err => raise IOError::IOError(err.to_string())
   }
-  (time.sec(), time.nsec())
+  (time.sec(), time.subsec_nanos())
 }
 
 ///|
@@ -169,7 +169,7 @@ pub async fn mtime(
   let time = @async_fs.mtime(path, follow_symlink?) catch {
     err => raise IOError::IOError(err.to_string())
   }
-  (time.sec(), time.nsec())
+  (time.sec(), time.subsec_nanos())
 }
 
 ///|
@@ -180,7 +180,7 @@ pub async fn ctime(
   let time = @async_fs.ctime(path, follow_symlink?) catch {
     err => raise IOError::IOError(err.to_string())
   }
-  (time.sec(), time.nsec())
+  (time.sec(), time.subsec_nanos())
 }
 
 ///|
@@ -383,7 +383,7 @@ pub async fn File::atime(self : File) -> (Int64, Int32) raise IOError {
   let time = self.inner.atime() catch {
     err => raise IOError::IOError(err.to_string())
   }
-  (time.sec(), time.nsec())
+  (time.sec(), time.subsec_nanos())
 }
 
 ///|
@@ -391,7 +391,7 @@ pub async fn File::mtime(self : File) -> (Int64, Int32) raise IOError {
   let time = self.inner.mtime() catch {
     err => raise IOError::IOError(err.to_string())
   }
-  (time.sec(), time.nsec())
+  (time.sec(), time.subsec_nanos())
 }
 
 ///|
@@ -399,7 +399,7 @@ pub async fn File::ctime(self : File) -> (Int64, Int32) raise IOError {
   let time = self.inner.ctime() catch {
     err => raise IOError::IOError(err.to_string())
   }
-  (time.sec(), time.nsec())
+  (time.sec(), time.subsec_nanos())
 }
 
 ///|
@@ -410,7 +410,9 @@ pub async fn File::read_at(
   offset? : Int32,
   len? : Int32,
 ) -> Int32 raise IOError {
-  self.inner.at(position).read_into(buf, offset?, max_len?=len) catch {
+  let start = offset.unwrap_or(0)
+  let len = len.unwrap_or(buf.length() - start)
+  self.inner.at(position).read_into(buf.mut_view(start~, end=start + len)) catch {
     err => raise IOError::IOError(error_message(err))
   }
 }
@@ -475,7 +477,7 @@ impl @io.BinaryReaderImpl for File with fn raw_read_impl(
   offset~,
   max_len~,
 ) {
-  self.inner.read_into(buf, offset~, max_len~)
+  self.inner.read_into(buf.mut_view(start=offset, end=offset + max_len))
 }
 
 ///|

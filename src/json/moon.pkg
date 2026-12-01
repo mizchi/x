@@ -9,7 +9,9 @@ import {
 //        label migration (#label_migration) that deprecates every explicit form;
 //        suppressed here so the full interface keeps honoring the parameter.
 
-warnings = "-0029-0006-0020"
+// -0014: keep mapping the RC1 ParseError variants until core makes them abstract.
+
+warnings = "-0029-0006-0020-0014"
 
 options(
   targets: {

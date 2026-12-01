@@ -107,7 +107,7 @@ pub async fn File::read_at(Self, FixedArray[Byte], position~ : Int64, offset? : 
 pub async fn File::read_at_least(Self, Int32) -> Bytes raise @io.ReaderError
 pub async fn File::read_exactly(Self, Int32) -> Bytes raise @io.ReaderError
 pub async fn File::read_exactly_at(Self, Int32, position~ : Int64) -> Bytes raise IOError
-pub async fn File::read_into(Self, FixedArray[Byte], offset? : Int32, max_len? : Int32) -> Int32 raise @io.ReaderError
+pub async fn File::read_into(Self, MutArrayView[Byte]) -> Int32 raise @io.ReaderError
 pub async fn File::read_some(Self, max_len? : Int32) -> Bytes?
 pub async fn File::read_until(Self, StringView) -> String?
 pub async fn File::size(Self) -> Int64 raise IOError

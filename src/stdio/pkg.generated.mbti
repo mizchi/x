@@ -34,7 +34,7 @@ pub async fn Input::read(Self, FixedArray[Byte], offset? : Int32, max_len? : Int
 pub async fn Input::read_all(Self) -> &@data.Data
 pub async fn Input::read_at_least(Self, Int32) -> Bytes raise @io.ReaderError
 pub async fn Input::read_exactly(Self, Int32) -> Bytes raise @io.ReaderError
-pub async fn Input::read_into(Self, FixedArray[Byte], offset? : Int32, max_len? : Int32) -> Int32 raise @io.ReaderError
+pub async fn Input::read_into(Self, MutArrayView[Byte]) -> Int32 raise @io.ReaderError
 pub async fn Input::read_some(Self, max_len? : Int32) -> Bytes?
 pub async fn Input::read_until(Self, StringView) -> String?
 pub impl @mizchi/x/process.ProcessInput for Input
