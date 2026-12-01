@@ -127,7 +127,7 @@ fn to_upstream_proxy(client : Client) -> @async_http.Proxy {
     conn.request(@async_http.RequestMethod::Connect, "\{host}:\{port}")
     let response = conn.end_request()
     guard response.code >= 200 && response.code < 300 else {
-      raise @async_http.ProxyError(response)
+      raise HttpError::NetworkError("Proxy CONNECT failed: HTTP \{response.code}")
     }
     conn.skip_response_body()
     conn.enter_passthrough_mode()
