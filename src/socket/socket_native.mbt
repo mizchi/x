@@ -280,7 +280,9 @@ pub async fn UdpClient::recvfrom(
 ) -> (Int32, Addr) {
   let start = offset.unwrap_or(0)
   let len = max_len.unwrap_or(buf.length() - start)
-  let (n, addr) = self.inner.recv_into_with_addr(buf.mut_view(start~, end=start + len))
+  let (n, addr) = self.inner.recv_into_with_addr(
+    buf.mut_view(start~, end=start + len),
+  )
   (n, addr_from_async(addr))
 }
 
@@ -408,9 +410,12 @@ pub async fn UdpServer::sendto(
 ) -> Unit {
   let start = offset.unwrap_or(0)
   let len = len.unwrap_or(buf.length() - start)
-  self.inner.send(buf[start:start + len], addr.to_async() catch {
-    _ => abort("@socket.UdpServer::sendto: invalid address")
-  })
+  self.inner.send(
+    buf[start:start + len],
+    addr.to_async() catch {
+      _ => abort("@socket.UdpServer::sendto: invalid address")
+    },
+  )
 }
 
 ///|

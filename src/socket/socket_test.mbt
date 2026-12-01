@@ -64,7 +64,7 @@ async test "tcp roundtrip" {
       defer conn.close()
       assert_eq(peer.ip(), 0x7f000001U)
       let server_buf = FixedArray::make(16, b'\x00')
-      let server_n = conn.read_into(server_buf)
+      let server_n = conn.read_into(server_buf.mut_view())
       assert_eq(server_n, 4)
       assert_eq(fixed_text(server_buf, server_n), "ping")
       conn.write(b"pong")
@@ -76,7 +76,7 @@ async test "tcp roundtrip" {
       assert_true(conn.addr.port() > 0)
       conn.write(b"ping")
       let client_buf = FixedArray::make(16, b'\x00')
-      let client_n = conn.read_into(client_buf)
+      let client_n = conn.read_into(client_buf.mut_view())
       assert_eq(client_n, 4)
       assert_eq(fixed_text(client_buf, client_n), "pong")
     })
@@ -112,7 +112,7 @@ async test "tcp run_forever" {
     root.spawn_bg(() => {
       server.run_forever(allow_failure=false, (conn, _peer) => {
         let server_buf = FixedArray::make(16, b'\x00')
-        let server_n = conn.read_into(server_buf)
+        let server_n = conn.read_into(server_buf.mut_view())
         seen = fixed_text(server_buf, server_n)
         conn.write(b"done")
         raise TcpServerDone
@@ -127,7 +127,7 @@ async test "tcp run_forever" {
       defer conn.close()
       conn.write(b"ping")
       let client_buf = FixedArray::make(16, b'\x00')
-      let client_n = conn.read_into(client_buf)
+      let client_n = conn.read_into(client_buf.mut_view())
       assert_eq(client_n, 4)
       assert_eq(fixed_text(client_buf, client_n), "done")
     })

@@ -63,7 +63,7 @@ pub async fn Client::read(Self, FixedArray[Byte], offset? : Int32, max_len? : In
 pub async fn Client::read_all(Self) -> &@data.Data
 pub async fn Client::read_at_least(Self, Int32) -> Bytes raise @io.ReaderError
 pub async fn Client::read_exactly(Self, Int32) -> Bytes raise @io.ReaderError
-pub async fn Client::read_into(Self, FixedArray[Byte], offset? : Int32, max_len? : Int32) -> Int32 raise @io.ReaderError
+pub async fn Client::read_into(Self, MutArrayView[Byte]) -> Int32 raise @io.ReaderError
 pub async fn Client::read_some(Self, max_len? : Int32) -> Bytes?
 pub async fn Client::read_until(Self, StringView) -> String?
 pub async fn Client::request(Self, RequestMethod, StringView, extra_headers? : Map[String, String]) -> Unit raise HttpError
@@ -160,7 +160,7 @@ pub async fn ServerConnection::read(Self, FixedArray[Byte], offset? : Int32, max
 pub async fn ServerConnection::read_all(Self) -> &@data.Data
 pub async fn ServerConnection::read_at_least(Self, Int32) -> Bytes raise @io.ReaderError
 pub async fn ServerConnection::read_exactly(Self, Int32) -> Bytes raise @io.ReaderError
-pub async fn ServerConnection::read_into(Self, FixedArray[Byte], offset? : Int32, max_len? : Int32) -> Int32 raise @io.ReaderError
+pub async fn ServerConnection::read_into(Self, MutArrayView[Byte]) -> Int32 raise @io.ReaderError
 pub async fn ServerConnection::read_request(Self) -> Request raise HttpError
 pub async fn ServerConnection::read_some(Self, max_len? : Int32) -> Bytes?
 pub async fn ServerConnection::read_until(Self, StringView) -> String?
