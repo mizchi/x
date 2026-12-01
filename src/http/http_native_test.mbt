@@ -77,7 +77,7 @@ async test "stream: POST with body" {
       conn.send_response(200, "OK")
       conn.write(b"echo:")
       conn.flush_partial_data()
-      conn.write_string(body.text())
+      conn.text.write(body.text())
       conn.end_response()
     })
     let post_body : String = "stream data"
@@ -174,11 +174,11 @@ async test "stream: OpenAI-like POST SSE" {
       }
       conn.send_response(200, "OK", extra_headers=extra)
       // Simulate streaming tokens
-      conn.write_string(
+      conn.text.write(
         "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n",
       )
       conn.flush_partial_data()
-      conn.write_string(
+      conn.text.write(
         "data: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}\n\n",
       )
       conn.flush_partial_data()
@@ -353,7 +353,7 @@ async test "http POST with body" {
       guard req.meth is Post else { fail("expected POST") }
       let body : &@data.Data = conn.read_all()
       conn.send_response(201, "Created")
-      conn.write_string("received: " + body.text())
+      conn.text.write("received: " + body.text())
       conn.end_response()
     })
     let post_body : String = "test data"
@@ -380,7 +380,7 @@ async test "http PUT with body" {
       guard req.meth is Put else { fail("expected PUT") }
       let body : &@data.Data = conn.read_all()
       conn.send_response(200, "OK")
-      conn.write_string("updated: " + body.text())
+      conn.text.write("updated: " + body.text())
       conn.end_response()
     })
     let put_body : String = "updated data"
@@ -406,7 +406,7 @@ async test "http GET with custom headers" {
       conn.skip_request_body()
       let auth = req.headers.get("authorization").unwrap_or("none")
       conn.send_response(200, "OK")
-      conn.write_string("auth: " + auth)
+      conn.text.write("auth: " + auth)
       conn.end_response()
     })
     let headers : Map[String, String] = { "Authorization": "Bearer token123" }
@@ -427,7 +427,7 @@ async test "client and server preserve string headers across native requests" {
     })
     defer server.close()
     group.spawn_bg(() => {
-      let conn = server.accept()
+      let (conn, _) = server.accept()
       defer conn.close()
       for _ in 0..<3 {
         let req = conn.read_request()
@@ -542,7 +542,7 @@ async test "http unicode body" {
       ignore(conn.read_request())
       conn.skip_request_body()
       conn.send_response(200, "OK")
-      conn.write_string("こんにちは世界")
+      conn.text.write("こんにちは世界")
       conn.end_response()
     })
     let (resp, body) = @http.get(
@@ -569,7 +569,7 @@ async test "smoke: GET matches upstream" {
         let req = conn.read_request()
         conn.skip_request_body()
         conn.send_response(200, "OK")
-        conn.write_string("path=" + req.path)
+        conn.text.write("path=" + req.path)
         conn.end_response()
         conn.close()
       }
@@ -604,7 +604,7 @@ async test "smoke: POST matches upstream" {
         ignore(conn.read_request())
         let body : &@data.Data = conn.read_all()
         conn.send_response(201, "Created")
-        conn.write_string("echo:" + body.text())
+        conn.text.write("echo:" + body.text())
         conn.end_response()
         conn.close()
       }
@@ -646,7 +646,7 @@ async test "client: generic request via Client::request" {
       assert_eq(req.path, "/generic")
       let request_body : &@data.Data = conn.read_all()
       conn.send_response(200, "OK")
-      conn.write_string("seen:" + request_body.text())
+      conn.text.write("seen:" + request_body.text())
       conn.end_response()
     })
     let client = @http.Client::new("http://127.0.0.1:\{addr.port.to_int()}")
@@ -676,9 +676,9 @@ async test "http multi-part response" {
       let req = conn.read_request()
       conn.skip_request_body()
       conn.send_response(200, "OK")
-      conn.write_string("part1-" + req.path + "\n")
+      conn.text.write("part1-" + req.path + "\n")
       conn.flush_partial_data()
-      conn.write_string("part2-" + req.path + "\n")
+      conn.text.write("part2-" + req.path + "\n")
       conn.end_response()
     })
     let (resp, body) = @http.get("http://127.0.0.1:\{addr.port.to_int()}/multi")
@@ -700,7 +700,7 @@ async test "http POST echo - request method and path" {
         let req = conn.read_request()
         let body : &@data.Data = conn.read_all()
         conn.send_response(200, "OK")
-        conn.write_string(
+        conn.text.write(
           @debug.to_string(req.meth) + " " + req.path + " body=" + body.text(),
         )
         conn.end_response()
@@ -735,7 +735,7 @@ async test "http multiple sequential requests" {
         let req = conn.read_request()
         conn.skip_request_body()
         conn.send_response(200, "OK")
-        conn.write_string("req-" + i.to_string() + "-" + req.path)
+        conn.text.write("req-" + i.to_string() + "-" + req.path)
         conn.end_response()
         conn.close()
       }
@@ -858,7 +858,7 @@ async test "passthrough mode remaining data" {
     defer server.close()
     let addr = server.addr()
     group.spawn_bg(no_wait=true, allow_failure=true, () => {
-      let conn = server.accept()
+      let (conn, _) = server.accept()
       ignore(conn.read_request())
       conn.enter_passthrough_mode()
       let rest : &@data.Data = conn.read_all()

@@ -703,9 +703,7 @@ pub fn ServerConnection::upstream_request(
   request : Request,
 ) -> @async_http.RequestHeader? {
   guard self.upstream_request is Some(header) else { return None }
-  let parsed = to_request(header) catch {
-    _ => return None
-  }
+  let parsed = to_request(header) catch { _ => return None }
   if parsed.meth == request.meth &&
     parsed.path == request.path &&
     parsed.headers == request.headers {

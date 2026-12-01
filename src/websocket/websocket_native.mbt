@@ -55,7 +55,9 @@ pub async fn from_http_server(
   conn : @http.ServerConnection,
 ) -> Conn raise WebSocketError {
   guard conn.upstream_request(request) is Some(header) else {
-    raise WebSocketError::InvalidHandshake("Request does not match the HTTP connection")
+    raise WebSocketError::InvalidHandshake(
+      "Request does not match the HTTP connection",
+    )
   }
   let inner = @async_ws.from_http_server(header, conn.inner) catch {
     err => raise WebSocketError::InvalidHandshake(err.to_string())
