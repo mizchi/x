@@ -127,7 +127,9 @@ fn to_upstream_proxy(client : Client) -> @async_http.Proxy {
     conn.request(@async_http.RequestMethod::Connect, "\{host}:\{port}")
     let response = conn.end_request()
     guard response.code >= 200 && response.code < 300 else {
-      raise HttpError::NetworkError("Proxy CONNECT failed: HTTP \{response.code}")
+      raise HttpError::NetworkError(
+        "Proxy CONNECT failed: HTTP \{response.code}",
+      )
     }
     conn.skip_response_body()
     conn.enter_passthrough_mode()
@@ -529,6 +531,7 @@ pub struct Server {
 pub struct ServerConnection {
   priv write_controller : @io.BinaryWriterController
   priv mut read_controller : @io.BinaryReaderController
+  priv mut upstream_request : @async_http.RequestHeader?
   inner : @async_http.ServerConnection
 }
 
@@ -639,6 +642,7 @@ pub async fn Server::accept(
     ServerConnection::{
       write_controller: @io.BinaryWriterController(),
       read_controller: @io.BinaryReaderController(),
+      upstream_request: None,
       inner: conn,
     },
     to_addr(conn.remote_addr()),
@@ -657,6 +661,7 @@ pub async fn Server::run_forever(
       let wrapped = ServerConnection::{
         write_controller: @io.BinaryWriterController(),
         read_controller: @io.BinaryReaderController(),
+        upstream_request: Some(req),
         inner: conn,
       }
       f(to_request(req), wrapped, wrapped)
@@ -683,10 +688,31 @@ pub async fn ServerConnection::read_request(
   self : ServerConnection,
 ) -> Request raise HttpError {
   self.read_controller = @io.BinaryReaderController()
+  self.upstream_request = None
   let req = self.inner.read_request() catch {
     err => raise classify_http_error(err.to_string())
   }
+  self.upstream_request = Some(req)
   to_request(req)
+}
+
+///|
+/// Recover the core header for a request read from this connection.
+pub fn ServerConnection::upstream_request(
+  self : ServerConnection,
+  request : Request,
+) -> @async_http.RequestHeader? {
+  guard self.upstream_request is Some(header) else { return None }
+  let parsed = to_request(header) catch {
+    _ => return None
+  }
+  if parsed.meth == request.meth &&
+    parsed.path == request.path &&
+    parsed.headers == request.headers {
+    Some(header)
+  } else {
+    None
+  }
 }
 
 ///|

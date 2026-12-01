@@ -4,10 +4,10 @@
 async test "stream: GET read_some" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       ignore(conn.read_request())
       conn.skip_request_body()
@@ -40,10 +40,10 @@ async test "stream: GET read_some" {
 async test "stream: GET read_all" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       ignore(conn.read_request())
       conn.skip_request_body()
@@ -66,10 +66,10 @@ async test "stream: GET read_all" {
 async test "stream: POST with body" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let req = conn.read_request()
       guard req.meth is Post else { fail("expected POST") }
@@ -97,10 +97,10 @@ async test "stream: POST with body" {
 async test "stream: SSE-like chunked response" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       ignore(conn.read_request())
       conn.skip_request_body()
@@ -149,10 +149,10 @@ async test "stream: OpenAI-like POST SSE" {
   // POST with JSON body + Authorization header → SSE response
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let req = conn.read_request()
       // Verify request
@@ -234,10 +234,10 @@ async test "stream: OpenAI-like POST SSE" {
 async test "stream: response headers available before body" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       ignore(conn.read_request())
       conn.skip_request_body()
@@ -266,11 +266,11 @@ async test "stream: response headers available before body" {
 async test "smoke: stream matches upstream get_stream" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         ignore(conn.read_request())
         conn.skip_request_body()
         conn.send_response(200, "OK")
@@ -321,10 +321,10 @@ async test "smoke: stream matches upstream get_stream" {
 async test "http GET" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let req = conn.read_request()
       conn.skip_request_body()
@@ -344,10 +344,10 @@ async test "http GET" {
 async test "http POST with body" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let req = conn.read_request()
       guard req.meth is Post else { fail("expected POST") }
@@ -371,10 +371,10 @@ async test "http POST with body" {
 async test "http PUT with body" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let req = conn.read_request()
       guard req.meth is Put else { fail("expected PUT") }
@@ -397,10 +397,10 @@ async test "http PUT with body" {
 async test "http GET with custom headers" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let req = conn.read_request()
       conn.skip_request_body()
@@ -427,7 +427,7 @@ async test "client and server preserve string headers across native requests" {
     })
     defer server.close()
     group.spawn_bg(() => {
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       for _ in 0..<3 {
         let req = conn.read_request()
@@ -464,10 +464,10 @@ async test "client and server preserve string headers across native requests" {
 async test "http response headers" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       ignore(conn.read_request())
       conn.skip_request_body()
@@ -490,10 +490,10 @@ async test "http response headers" {
 async test "http 404 response" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       ignore(conn.read_request())
       conn.skip_request_body()
@@ -514,10 +514,10 @@ async test "http 404 response" {
 async test "http empty body" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       ignore(conn.read_request())
       conn.skip_request_body()
@@ -534,10 +534,10 @@ async test "http empty body" {
 async test "http unicode body" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       ignore(conn.read_request())
       conn.skip_request_body()
@@ -560,12 +560,12 @@ async test "http unicode body" {
 async test "smoke: GET matches upstream" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       // Handle two requests: upstream then wrapper
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         let req = conn.read_request()
         conn.skip_request_body()
         conn.send_response(200, "OK")
@@ -596,11 +596,11 @@ async test "smoke: GET matches upstream" {
 async test "smoke: POST matches upstream" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         ignore(conn.read_request())
         let body : &@data.Data = conn.read_all()
         conn.send_response(201, "Created")
@@ -636,10 +636,10 @@ async test "smoke: POST matches upstream" {
 async test "client: generic request via Client::request" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let req = conn.read_request()
       guard req.meth is Patch else { fail("expected PATCH") }
@@ -668,10 +668,10 @@ async test "http multi-part response" {
   // Server sends response in multiple writes, client receives full body
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       defer conn.close()
       let req = conn.read_request()
       conn.skip_request_body()
@@ -692,11 +692,11 @@ async test "http POST echo - request method and path" {
   // Adapted from upstream "request streaming": server echoes method+path
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       for i = 0; i < 3; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         let req = conn.read_request()
         let body : &@data.Data = conn.read_all()
         conn.send_response(200, "OK")
@@ -727,11 +727,11 @@ async test "http multiple sequential requests" {
   // Adapted from upstream "request streaming": multiple requests on same server
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       for i = 0; i < 5; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         let req = conn.read_request()
         conn.skip_request_body()
         conn.send_response(200, "OK")
@@ -767,11 +767,11 @@ async test "http request" {
 async test "smoke: response headers match upstream" {
   @async.with_task_group(group => {
     let server = @async_http.Server(@socket.Addr::parse("127.0.0.1:0"))
-    let addr = server.addr
+    let addr = server.local_addr()
     group.spawn_bg(() => {
       defer server.close()
       for i = 0; i < 2; i = i + 1 {
-        let (conn, _) = server.accept()
+        let conn = server.accept()
         ignore(conn.read_request())
         conn.skip_request_body()
         let extra : Map[@async_http.CaseInsensitiveString, String] = {
@@ -858,7 +858,7 @@ async test "passthrough mode remaining data" {
     defer server.close()
     let addr = server.addr()
     group.spawn_bg(no_wait=true, allow_failure=true, () => {
-      let (conn, _) = server.accept()
+      let conn = server.accept()
       ignore(conn.read_request())
       conn.enter_passthrough_mode()
       let rest : &@data.Data = conn.read_all()

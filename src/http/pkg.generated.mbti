@@ -166,6 +166,7 @@ pub async fn ServerConnection::read_some(Self, max_len? : Int32) -> Bytes?
 pub async fn ServerConnection::read_until(Self, StringView) -> String?
 pub async fn ServerConnection::send_response(Self, Int32, String, extra_headers? : Map[String, String], cookies? : Array[Cookie]) -> Unit raise HttpError
 pub async fn ServerConnection::skip_request_body(Self) -> Unit raise HttpError
+pub fn ServerConnection::upstream_request(Self, Request) -> @http.RequestHeader?
 pub async fn ServerConnection::write(Self, &@data.Data) -> Unit
 pub async fn ServerConnection::write_once(Self, Bytes, offset~ : Int32, len~ : Int32) -> Int32
 pub async fn ServerConnection::write_reader(Self, &@io.BinaryReader) -> Unit

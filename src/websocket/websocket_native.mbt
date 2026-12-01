@@ -16,32 +16,6 @@ pub struct Conn {
 }
 
 ///|
-fn to_upstream_request_method(
-  meth : @http.RequestMethod,
-) -> @async_http.RequestMethod {
-  match meth {
-    @http.RequestMethod::Get => @async_http.RequestMethod::Get
-    @http.RequestMethod::Head => @async_http.RequestMethod::Head
-    @http.RequestMethod::Post => @async_http.RequestMethod::Post
-    @http.RequestMethod::Put => @async_http.RequestMethod::Put
-    @http.RequestMethod::Delete => @async_http.RequestMethod::Delete
-    @http.RequestMethod::Connect => @async_http.RequestMethod::Connect
-    @http.RequestMethod::Options => @async_http.RequestMethod::Options
-    @http.RequestMethod::Trace => @async_http.RequestMethod::Trace
-    @http.RequestMethod::Patch => @async_http.RequestMethod::Patch
-  }
-}
-
-///|
-fn to_upstream_request(request : @http.Request) -> @async_http.RequestHeader {
-  {
-    meth: to_upstream_request_method(request.meth),
-    path: request.path,
-    headers: to_upstream_headers(request.headers),
-  }
-}
-
-///|
 fn from_upstream_close_code(code : @async_ws.CloseCode) -> CloseCode {
   match code {
     @async_ws.Normal => Normal
@@ -80,10 +54,10 @@ pub async fn from_http_server(
   request : @http.Request,
   conn : @http.ServerConnection,
 ) -> Conn raise WebSocketError {
-  let inner = @async_ws.from_http_server(
-    to_upstream_request(request),
-    conn.inner,
-  ) catch {
+  guard conn.upstream_request(request) is Some(header) else {
+    raise WebSocketError::InvalidHandshake("Request does not match the HTTP connection")
+  }
+  let inner = @async_ws.from_http_server(header, conn.inner) catch {
     err => raise WebSocketError::InvalidHandshake(err.to_string())
   }
   Conn::{ inner, }
