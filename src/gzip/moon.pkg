@@ -1,7 +1,7 @@
 import {
   "mizchi/x/data",
   "moonbitlang/core/async",
-  "moonbitlang/core/async/gzip" @async_gzip,
+  "moonbitlang/core/compress/gzip" @core_gzip,
   "moonbitlang/core/async/io",
 }
 
@@ -10,7 +10,7 @@ warnings = "-0029"
 options(
   "allow-experimental-packages": [
     "moonbitlang/core/async",
-    "moonbitlang/core/async/gzip",
+    "moonbitlang/core/compress/gzip",
     "moonbitlang/core/async/io",
   ],
 )

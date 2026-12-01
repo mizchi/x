@@ -15,6 +15,8 @@ async test "encode decode roundtrip" {
       encoder.end()
     })
 
+    let header = compressed_r.peek_at_least(10)
+    inspect(header[4:10].to_owned() == b"\x15\xcd\x5b\x07\x00\x03", content="true")
     let decoder = @gzip.Decoder(compressed_r)
     inspect(decoder.read_all().text(), content="hello gzip world")
     compressed_r.close()
