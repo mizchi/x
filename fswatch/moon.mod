@@ -1,9 +1,9 @@
 name = "mizchi/fswatch"
 
-version = "0.3.0"
+version = "0.3.1"
 
 import {
-  "mizchi/x@0.7.0",
+  "mizchi/x@0.7.1",
   "moonbitlang/x@0.5.7",
 }
 
