@@ -1,0 +1,17 @@
+---
+import {
+  "moonbitlang/core/env",
+}
+---
+
+fn main {
+  // Forward libpthread to Linux consumers without linking fswatch as a program.
+  if @env.get_env_var("MOON_HOST_OS") is Some("linux") &&
+    @env.get_env_var("MOON_BACKEND") is Some("native") {
+    let link_config =
+      #|{"link_configs":[{"package":"mizchi/fswatch","link_libs":["pthread"]}]}
+    println(link_config)
+  } else {
+    println("{}")
+  }
+}

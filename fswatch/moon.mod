@@ -27,3 +27,7 @@ description = "Cross-platform filesystem watcher for MoonBit: FSEvents on macOS,
 preferred_target = "native"
 
 source = "src"
+
+options(
+  "--moonbit-unstable-prebuild": "build_config.mbtx",
+)

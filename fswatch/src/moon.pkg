@@ -9,7 +9,6 @@ warnings = "-0029-0014"
 options(
   "allow-experimental-packages": [ "moonbitlang/core/async" ],
   "native-stub": [ "watch_fsevents.c", "watch_inotify.c", "watch_rdcw.c" ],
-  link: { "native": { "cc-link-flags": "-lpthread" } },
   targets: {
     "watch_normalize.mbt": [ "native", "js" ],
     "watch_native.mbt": [ "native" ],
