@@ -523,8 +523,60 @@ pub async fn put(
 // Server API
 
 ///|
+priv struct NativeHttpLimits {
+  max_body_bytes : Int32
+  request_timeout_ms : Int32
+  keep_alive_timeout_ms : Int32
+  headers_timeout_ms : Int32
+}
+
+///|
+fn NativeHttpLimits::enabled(self : NativeHttpLimits) -> Bool {
+  self.max_body_bytes > 0 ||
+  self.request_timeout_ms > 0 ||
+  self.keep_alive_timeout_ms > 0 ||
+  self.headers_timeout_ms > 0
+}
+
+///|
+fn NativeHttpLimits::header_timeout(
+  self : NativeHttpLimits,
+  first_request : Bool,
+) -> Int32 {
+  if first_request || self.keep_alive_timeout_ms <= 0 {
+    self.headers_timeout_ms
+  } else if self.headers_timeout_ms <= 0 {
+    self.keep_alive_timeout_ms
+  } else {
+    @cmp.minimum(self.headers_timeout_ms, self.keep_alive_timeout_ms)
+  }
+}
+
+///|
+async fn[T] with_native_http_timeout(
+  timeout_ms : Int32,
+  operation : async () -> T,
+) -> T {
+  if timeout_ms > 0 {
+    @async.with_timeout(timeout_ms, operation, error=HttpError::TimeoutError)
+  } else {
+    operation()
+  }
+}
+
+///|
+priv enum NativeResponseState {
+  AwaitingResponse
+  SendingResponse
+  ResponseFinished
+  Passthrough
+  ConnectionClosed
+}
+
+///|
 pub struct Server {
   inner : @async_http.Server
+  priv limits : NativeHttpLimits
 }
 
 ///|
@@ -532,7 +584,31 @@ pub struct ServerConnection {
   priv write_controller : @io.BinaryWriterController
   priv mut read_controller : @io.BinaryReaderController
   priv mut upstream_request : @async_http.RequestHeader?
+  priv limits : NativeHttpLimits
+  priv mut body_remaining : Int32?
+  priv mut body_deadline_ms : Int64?
+  priv mut body_finished : Bool
+  priv mut response_state : NativeResponseState
   inner : @async_http.ServerConnection
+}
+
+///|
+fn Server::wrap_connection(
+  self : Server,
+  inner : @async_http.ServerConnection,
+  request : @async_http.RequestHeader?,
+) -> ServerConnection {
+  {
+    inner,
+    limits: self.limits,
+    read_controller: @io.BinaryReaderController(),
+    write_controller: @io.BinaryWriterController(),
+    upstream_request: request,
+    body_remaining: None,
+    body_deadline_ms: None,
+    body_finished: false,
+    response_state: AwaitingResponse,
+  }
 }
 
 ///|
@@ -568,6 +644,9 @@ fn to_addr(addr : @socket.Addr) -> Addr {
 }
 
 ///|
+/// Positive Native limits bound decoded request body bytes, body reading time,
+/// and header reading time. On a reused connection the shorter configured
+/// header or keep-alive deadline applies while waiting for the next headers.
 pub async fn Server::new(
   host? : String,
   port? : Int32,
@@ -581,10 +660,12 @@ pub async fn Server::new(
   accept_queue_limit? : Int32,
   trust_proxy? : Bool,
 ) -> Server raise HttpError {
-  ignore(max_request_body_bytes)
-  ignore(request_timeout_ms)
-  ignore(keep_alive_timeout_ms)
-  ignore(headers_timeout_ms)
+  let limits : NativeHttpLimits = {
+    max_body_bytes: max_request_body_bytes.unwrap_or(0),
+    request_timeout_ms: request_timeout_ms.unwrap_or(0),
+    keep_alive_timeout_ms: keep_alive_timeout_ms.unwrap_or(0),
+    headers_timeout_ms: headers_timeout_ms.unwrap_or(0),
+  }
   ignore(accept_queue_limit)
   ignore(trust_proxy)
   let h = host.unwrap_or("127.0.0.1")
@@ -600,7 +681,7 @@ pub async fn Server::new(
   ) catch {
     err => raise classify_http_error(err.to_string())
   }
-  Server::{ inner: server, }
+  Server::{ inner: server, limits, }
 }
 
 ///|
@@ -638,15 +719,7 @@ pub async fn Server::accept(
   let conn = self.inner.accept() catch {
     err => raise classify_http_error(err.to_string())
   }
-  (
-    ServerConnection::{
-      write_controller: @io.BinaryWriterController(),
-      read_controller: @io.BinaryReaderController(),
-      upstream_request: None,
-      inner: conn,
-    },
-    to_addr(conn.remote_addr()),
-  )
+  (self.wrap_connection(conn, None), to_addr(conn.remote_addr()))
 }
 
 ///|
@@ -656,26 +729,91 @@ pub async fn Server::run_forever(
   allow_failure? : Bool,
   max_connections? : Int32,
 ) -> Unit raise HttpError {
-  self.inner.run_forever(
-    (req, conn) => {
-      let wrapped = ServerConnection::{
-        write_controller: @io.BinaryWriterController(),
-        read_controller: @io.BinaryReaderController(),
-        upstream_request: Some(req),
-        inner: conn,
+  if !self.limits.enabled() {
+    self.inner.run_forever(
+      (req, conn) => {
+        let wrapped = self.wrap_connection(conn, Some(req))
+        f(to_request(req), wrapped, wrapped)
+      },
+      allow_failure?,
+      max_connections?,
+    ) catch {
+      err => raise classify_http_error(err.to_string())
+    }
+    return
+  }
+  defer self.close()
+  let slots = max_connections.map(n => @async.Semaphore(n))
+  @async.with_task_group(group => {
+    for ;; {
+      if slots is Some(limit) {
+        limit.acquire()
       }
-      f(to_request(req), wrapped, wrapped)
-    },
-    allow_failure?,
-    max_connections?,
-  ) catch {
+      let (conn, _) = self.accept()
+      group.spawn_bg(allow_failure=allow_failure.unwrap_or(true), () => {
+        defer conn.close()
+        defer (if slots is Some(limit) { limit.release() })
+        conn.serve_requests(f) catch {
+          _ if conn.response_state is ConnectionClosed => ()
+          err => raise err
+        }
+      })
+    }
+  }) catch {
+    HttpError::_ as err => raise err
     err => raise classify_http_error(err.to_string())
   }
 }
 
 ///|
+async fn ServerConnection::serve_requests(
+  self : ServerConnection,
+  handle : async (Request, &@io.BinaryReader, ServerConnection) -> Unit,
+) -> Unit {
+  for ;; {
+    let request = self.read_request()
+    handle(request, self, self)
+    if self.response_state is SendingResponse {
+      self.end_response()
+    }
+    if !(self.response_state is ResponseFinished) {
+      break
+    }
+  }
+}
+
+///|
 pub fn ServerConnection::close(self : ServerConnection) -> Unit {
+  self.response_state = ConnectionClosed
   self.inner.close()
+}
+
+///|
+fn ServerConnection::check_open(
+  self : ServerConnection,
+) -> Unit raise HttpError {
+  if self.response_state is ConnectionClosed {
+    raise HttpError::NetworkError("HTTP connection is closed")
+  }
+}
+
+///|
+async fn ServerConnection::reject_request(
+  self : ServerConnection,
+  status : Int32,
+  reason : String,
+) -> Unit noraise {
+  defer self.close()
+  if self.response_state is AwaitingResponse {
+    try {
+      self.inner.send_response(status, reason, extra_headers={
+        "Connection": "close",
+      })
+      self.inner.end_response()
+    } catch {
+      _ => ()
+    }
+  }
 }
 
 ///|
@@ -687,12 +825,55 @@ pub fn ServerConnection::client_addr(self : ServerConnection) -> Addr {
 pub async fn ServerConnection::read_request(
   self : ServerConnection,
 ) -> Request raise HttpError {
+  self.check_open()
+  let first_request = self.upstream_request is None
+  if !first_request && self.limits.enabled() {
+    self.skip_request_body()
+  }
   self.read_controller = @io.BinaryReaderController()
   self.upstream_request = None
-  let req = self.inner.read_request() catch {
+  self.response_state = AwaitingResponse
+  let req = with_native_http_timeout(
+    self.limits.header_timeout(first_request),
+    () => self.inner.read_request(),
+  ) catch {
+    HttpError::TimeoutError => {
+      self.close()
+      raise HttpError::TimeoutError
+    }
     err => raise classify_http_error(err.to_string())
   }
   self.upstream_request = Some(req)
+  if !self.limits.enabled() {
+    return to_request(req)
+  }
+  let declared = match req.headers.get("Content-Length") {
+    None => None
+    Some(value) =>
+      Some(@string.parse_uint64(value, radix=10)) catch {
+        err => raise classify_http_error(err.to_string())
+      }
+  }
+  if self.limits.max_body_bytes > 0 &&
+    declared is Some(size) &&
+    size > self.limits.max_body_bytes.to_uint64() {
+    self.reject_request(413, "Payload Too Large")
+    raise HttpError::NetworkError("Request body exceeds the configured limit")
+  }
+  self.body_remaining = if self.limits.max_body_bytes > 0 {
+    Some(self.limits.max_body_bytes)
+  } else {
+    None
+  }
+  self.body_finished = declared.unwrap_or(0UL) == 0UL &&
+    !req.headers.contains("Transfer-Encoding") &&
+    !req.headers.contains("Content-Encoding")
+  self.body_deadline_ms = if self.limits.request_timeout_ms > 0 &&
+    !self.body_finished {
+    Some(@async.now() + self.limits.request_timeout_ms.to_int64())
+  } else {
+    None
+  }
   to_request(req)
 }
 
@@ -717,9 +898,16 @@ pub fn ServerConnection::upstream_request(
 pub async fn ServerConnection::skip_request_body(
   self : ServerConnection,
 ) -> Unit raise HttpError {
-  self.read_controller = @io.BinaryReaderController()
-  self.inner.skip_request_body() catch {
-    err => raise classify_http_error(err.to_string())
+  self.check_open()
+  if self.limits.enabled() {
+    ignore(@io.BinaryReader::drop_all(self)) catch {
+      err => raise classify_http_error(error_message(err))
+    }
+  } else {
+    self.read_controller = @io.BinaryReaderController()
+    self.inner.skip_request_body() catch {
+      err => raise classify_http_error(err.to_string())
+    }
   }
 }
 
@@ -731,6 +919,7 @@ pub async fn ServerConnection::send_response(
   extra_headers? : Map[String, String],
   cookies~ : Array[Cookie] = [],
 ) -> Unit raise HttpError {
+  self.check_open()
   let cookies = cookies.map(from_cookie)
   self.inner.send_response(
     code,
@@ -740,6 +929,7 @@ pub async fn ServerConnection::send_response(
   ) catch {
     err => raise classify_http_error(err.to_string())
   }
+  self.response_state = SendingResponse
 }
 
 ///|
@@ -755,19 +945,26 @@ pub async fn ServerConnection::flush(
 pub async fn ServerConnection::end_response(
   self : ServerConnection,
 ) -> Unit raise HttpError {
+  self.check_open()
   self.inner.end_response() catch {
     err => raise classify_http_error(err.to_string())
   }
+  self.response_state = ResponseFinished
 }
 
 ///|
 pub async fn ServerConnection::enter_passthrough_mode(
   self : ServerConnection,
 ) -> Unit raise HttpError {
+  self.check_open()
+  if self.limits.enabled() {
+    self.skip_request_body()
+  }
   self.read_controller = @io.BinaryReaderController()
   self.inner.enter_passthrough_mode() catch {
     err => raise classify_http_error(err.to_string())
   }
+  self.response_state = Passthrough
 }
 
 ///|
@@ -782,7 +979,62 @@ impl @io.BinaryReaderImpl for ServerConnection with fn raw_read_impl(
   offset~,
   max_len~,
 ) {
-  self.inner.read_into(buf.mut_view(start=offset, end=offset + max_len))
+  self.check_open()
+  if !self.limits.enabled() || self.response_state is Passthrough {
+    return self.inner.read_into(
+      buf.mut_view(start=offset, end=offset + max_len),
+    )
+  }
+  if self.body_finished {
+    return 0
+  }
+  guard self.body_deadline_ms is Some(deadline) else {
+    return self.read_limited_body(buf, offset~, max_len~)
+  }
+  let remaining = deadline - @async.now()
+  if remaining <= 0 {
+    self.reject_request(408, "Request Timeout")
+    raise HttpError::TimeoutError
+  }
+  let timeout_ms = @cmp.minimum(
+    remaining,
+    self.limits.request_timeout_ms.to_int64(),
+  ).to_int()
+  with_native_http_timeout(timeout_ms, () => {
+    self.read_limited_body(buf, offset~, max_len~)
+  }) catch {
+    HttpError::TimeoutError => {
+      self.reject_request(408, "Request Timeout")
+      raise HttpError::TimeoutError
+    }
+    err => raise err
+  }
+}
+
+///|
+async fn ServerConnection::read_limited_body(
+  self : ServerConnection,
+  buf : FixedArray[Byte],
+  offset~ : Int32,
+  max_len~ : Int32,
+) -> Int32 {
+  if self.body_remaining is Some(0) {
+    if self.inner.peek() is Some(_) {
+      self.reject_request(413, "Payload Too Large")
+      raise HttpError::NetworkError("Request body exceeds the configured limit")
+    }
+    self.body_finished = true
+    return 0
+  }
+  let read_len = @cmp.minimum(max_len, self.body_remaining.unwrap_or(max_len))
+  let n = self.inner.read_into(
+    buf.mut_view(start=offset, end=offset + read_len),
+  )
+  if self.body_remaining is Some(left) {
+    self.body_remaining = Some(left - n)
+  }
+  self.body_finished = n == 0
+  n
 }
 
 ///|

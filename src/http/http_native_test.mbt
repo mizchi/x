@@ -871,3 +871,56 @@ async test "passthrough mode remaining data" {
     client.write(b"GET / HTTP/1.1\r\n\r\nremaining data")
   })
 }
+
+///|
+async test "native server enforces a configured request body limit" {
+  @async.with_timeout(5000, () => {
+    let server = @http.Server::new(port=0, max_request_body_bytes=8)
+    let calls = Ref(0)
+    let url = "http://127.0.0.1:\{server.port()}/echo"
+    @async.with_task_group(group => {
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((_request, body, conn) => {
+          calls.val += 1
+          let data = body.read_all()
+          conn.send_response(200, "OK")
+          conn.write(data)
+        })
+      })
+      let (accepted, body) = @http.post(url, "12345678")
+      assert_eq(accepted.code, 200)
+      assert_eq(body.text(), "12345678")
+      let (rejected, _) = @http.post(url, "123456789", headers={
+        "Content-Length": "9",
+      })
+      assert_eq(rejected.code, 413)
+      assert_eq(calls.val, 1)
+      let (streamed_rejection, _) = @http.post(url, "123456789")
+      assert_eq(streamed_rejection.code, 413)
+    })
+  })
+}
+
+///|
+async test "native body deadline applies before the handler reads the body" {
+  @async.with_timeout(5000, () => {
+    let server = @http.Server::new(port=0, request_timeout_ms=20)
+    let url = "http://127.0.0.1:\{server.port()}"
+    @async.with_task_group(group => {
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((request, body, conn) => {
+          if request.path == "/later" {
+            @async.sleep(100)
+            ignore(body.read_all())
+          }
+          conn.send_response(200, "OK")
+          conn.end_response()
+        })
+      })
+      let (late, _) = @http.post(url + "/later", "a regular request")
+      assert_eq(late.code, 408)
+      let (healthy, _) = @http.get(url + "/health")
+      assert_eq(healthy.code, 200)
+    })
+  })
+}

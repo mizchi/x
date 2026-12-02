@@ -59,7 +59,10 @@ pub async fn from_http_server(
       "Request does not match the HTTP connection",
     )
   }
-  let inner = @async_ws.from_http_server(header, conn.inner) catch {
+  let inner = try {
+    conn.skip_request_body()
+    @async_ws.from_http_server(header, conn.inner)
+  } catch {
     err => raise WebSocketError::InvalidHandshake(err.to_string())
   }
   Conn::{ inner, }
