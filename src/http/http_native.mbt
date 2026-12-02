@@ -580,11 +580,27 @@ pub struct Server {
 }
 
 ///|
+/// A native HTTP listener that can bound the request head before parsing.
+pub struct NativeServer {
+  priv listener : @socket.TcpServer
+  priv headers : @async_http.Headers
+  priv limits : NativeHttpLimits
+  priv max_request_head_bytes : Int32
+}
+
+///|
+priv struct NativeRequestHeadLimit {
+  socket : @socket.Tcp
+  max_bytes : Int32
+}
+
+///|
 pub struct ServerConnection {
   priv write_controller : @io.BinaryWriterController
   priv mut read_controller : @io.BinaryReaderController
   priv mut upstream_request : @async_http.RequestHeader?
   priv limits : NativeHttpLimits
+  priv request_head_limit : NativeRequestHeadLimit?
   priv mut body_remaining : Int32?
   priv mut body_deadline_ms : Int64?
   priv mut body_finished : Bool
@@ -593,14 +609,16 @@ pub struct ServerConnection {
 }
 
 ///|
-fn Server::wrap_connection(
-  self : Server,
+fn ServerConnection::wrap_native(
   inner : @async_http.ServerConnection,
+  limits : NativeHttpLimits,
   request : @async_http.RequestHeader?,
+  request_head_limit? : NativeRequestHeadLimit,
 ) -> ServerConnection {
   {
     inner,
-    limits: self.limits,
+    limits,
+    request_head_limit,
     read_controller: @io.BinaryReaderController(),
     write_controller: @io.BinaryWriterController(),
     upstream_request: request,
@@ -660,19 +678,12 @@ pub async fn Server::new(
   accept_queue_limit? : Int32,
   trust_proxy? : Bool,
 ) -> Server raise HttpError {
-  let limits : NativeHttpLimits = {
-    max_body_bytes: max_request_body_bytes.unwrap_or(0),
-    request_timeout_ms: request_timeout_ms.unwrap_or(0),
-    keep_alive_timeout_ms: keep_alive_timeout_ms.unwrap_or(0),
-    headers_timeout_ms: headers_timeout_ms.unwrap_or(0),
-  }
+  let limits = native_http_limits(
+    max_request_body_bytes, request_timeout_ms, keep_alive_timeout_ms, headers_timeout_ms,
+  )
   ignore(accept_queue_limit)
   ignore(trust_proxy)
-  let h = host.unwrap_or("127.0.0.1")
-  let p = port.unwrap_or(3000)
-  let addr = @socket.Addr::parse("\{h}:\{p}") catch {
-    _ => raise HttpError::InvalidUrl("\{h}:\{p}")
-  }
+  let addr = native_server_addr(host, port)
   let server = @async_http.Server(
     addr,
     dual_stack?,
@@ -719,7 +730,10 @@ pub async fn Server::accept(
   let conn = self.inner.accept() catch {
     err => raise classify_http_error(err.to_string())
   }
-  (self.wrap_connection(conn, None), to_addr(conn.remote_addr()))
+  (
+    ServerConnection::wrap_native(conn, self.limits, None),
+    to_addr(conn.remote_addr()),
+  )
 }
 
 ///|
@@ -732,7 +746,11 @@ pub async fn Server::run_forever(
   if !self.limits.enabled() {
     self.inner.run_forever(
       (req, conn) => {
-        let wrapped = self.wrap_connection(conn, Some(req))
+        let wrapped = ServerConnection::wrap_native(
+          conn,
+          self.limits,
+          Some(req),
+        )
         f(to_request(req), wrapped, wrapped)
       },
       allow_failure?,
@@ -753,10 +771,7 @@ pub async fn Server::run_forever(
       group.spawn_bg(allow_failure=allow_failure.unwrap_or(true), () => {
         defer conn.close()
         defer (if slots is Some(limit) { limit.release() })
-        conn.serve_requests(f) catch {
-          _ if conn.response_state is ConnectionClosed => ()
-          err => raise err
-        }
+        conn.serve_requests(f)
       })
     }
   }) catch {
@@ -770,15 +785,117 @@ async fn ServerConnection::serve_requests(
   self : ServerConnection,
   handle : async (Request, &@io.BinaryReader, ServerConnection) -> Unit,
 ) -> Unit {
-  for ;; {
-    let request = self.read_request()
-    handle(request, self, self)
-    if self.response_state is SendingResponse {
-      self.end_response()
+  try {
+    for ;; {
+      let request = self.read_request()
+      handle(request, self, self)
+      if self.response_state is SendingResponse {
+        self.end_response()
+      }
+      if !(self.response_state is ResponseFinished) {
+        break
+      }
     }
-    if !(self.response_state is ResponseFinished) {
-      break
-    }
+  } catch {
+    _ if self.response_state is ConnectionClosed => ()
+    err => raise err
+  }
+}
+
+///|
+fn native_http_limits(
+  max_request_body_bytes : Int32?,
+  request_timeout_ms : Int32?,
+  keep_alive_timeout_ms : Int32?,
+  headers_timeout_ms : Int32?,
+) -> NativeHttpLimits {
+  {
+    max_body_bytes: max_request_body_bytes.unwrap_or(0),
+    request_timeout_ms: request_timeout_ms.unwrap_or(0),
+    keep_alive_timeout_ms: keep_alive_timeout_ms.unwrap_or(0),
+    headers_timeout_ms: headers_timeout_ms.unwrap_or(0),
+  }
+}
+
+///|
+fn native_server_addr(
+  host : String?,
+  port : Int32?,
+) -> @socket.Addr raise HttpError {
+  let address = "\{host.unwrap_or("127.0.0.1")}:\{port.unwrap_or(3000)}"
+  @socket.Addr::parse(address) catch {
+    _ => raise HttpError::InvalidUrl(address)
+  }
+}
+
+///|
+/// Start a native HTTP listener with an on-wire request-head limit. The limit
+/// includes the request line and terminating empty line. A non-positive
+/// value disables it.
+pub async fn NativeServer::new(
+  host? : String,
+  port? : Int32,
+  headers? : Map[String, String],
+  dual_stack? : Bool,
+  reuse_addr? : Bool,
+  max_request_head_bytes~ : Int32 = 16384,
+  max_request_body_bytes? : Int32,
+  request_timeout_ms? : Int32,
+  keep_alive_timeout_ms? : Int32,
+  headers_timeout_ms? : Int32,
+) -> NativeServer raise HttpError {
+  let addr = native_server_addr(host, port)
+  let listener = @socket.TcpServer(addr, dual_stack?, reuse_addr?) catch {
+    err => raise classify_http_error(err.to_string())
+  }
+  {
+    listener,
+    headers: to_upstream_headers(headers.unwrap_or({})),
+    limits: native_http_limits(
+      max_request_body_bytes, request_timeout_ms, keep_alive_timeout_ms, headers_timeout_ms,
+    ),
+    max_request_head_bytes,
+  }
+}
+
+///|
+pub fn NativeServer::port(self : NativeServer) -> Int32 {
+  self.listener.local_addr().port.to_int()
+}
+
+///|
+pub fn NativeServer::close(self : NativeServer) -> Unit {
+  self.listener.close()
+}
+
+///|
+pub async fn NativeServer::run_forever(
+  self : NativeServer,
+  handle : async (Request, &@io.BinaryReader, ServerConnection) -> Unit,
+  allow_failure? : Bool,
+  max_connections? : Int32,
+) -> Unit raise HttpError {
+  self.listener.run_forever(
+    socket => {
+      let inner = @async_http.ServerConnection(socket, headers=self.headers)
+      let head_limit = if self.max_request_head_bytes > 0 {
+        Some({ socket, max_bytes: self.max_request_head_bytes, })
+      } else {
+        None
+      }
+      let conn = ServerConnection::wrap_native(
+        inner,
+        self.limits,
+        None,
+        request_head_limit?=head_limit,
+      )
+      defer conn.close()
+      conn.serve_requests(handle)
+    },
+    allow_failure?,
+    max_connections?,
+  ) catch {
+    err => raise classify_http_error(err.to_string())
   }
 }
 
@@ -827,7 +944,8 @@ pub async fn ServerConnection::read_request(
 ) -> Request raise HttpError {
   self.check_open()
   let first_request = self.upstream_request is None
-  if !first_request && self.limits.enabled() {
+  if !first_request &&
+    (self.limits.enabled() || self.request_head_limit is Some(_)) {
     self.skip_request_body()
   }
   self.read_controller = @io.BinaryReaderController()
@@ -835,12 +953,16 @@ pub async fn ServerConnection::read_request(
   self.response_state = AwaitingResponse
   let req = with_native_http_timeout(
     self.limits.header_timeout(first_request),
-    () => self.inner.read_request(),
+    () => {
+      self.check_request_head()
+      self.inner.read_request()
+    },
   ) catch {
     HttpError::TimeoutError => {
       self.close()
       raise HttpError::TimeoutError
     }
+    HttpError::_ as err => raise err
     err => raise classify_http_error(err.to_string())
   }
   self.upstream_request = Some(req)
@@ -891,6 +1013,24 @@ pub fn ServerConnection::upstream_request(
     Some(header)
   } else {
     None
+  }
+}
+
+///|
+async fn ServerConnection::check_request_head(self : ServerConnection) -> Unit {
+  guard self.request_head_limit is Some(limit) else { return }
+  for needed = 1, search_from = 0 {
+    let buffered = limit.socket.peek_at_least(needed)
+    let head_end = @cmp.minimum(buffered.length(), limit.max_bytes)
+    if buffered[search_from:head_end].find(b"\r\n\r\n") is Some(_) {
+      return
+    }
+    if head_end == limit.max_bytes {
+      self.reject_request(431, "Request Header Fields Too Large")
+      raise HttpError::NetworkError("Request head exceeds the configured limit")
+    }
+    // Keep the delimiter overlap, then wait for at least one more byte.
+    continue head_end + 1, @cmp.maximum(0, head_end - 3)
   }
 }
 

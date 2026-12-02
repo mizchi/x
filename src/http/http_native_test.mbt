@@ -924,3 +924,46 @@ async test "native body deadline applies before the handler reads the body" {
     })
   })
 }
+
+///|
+async test "native server limits request heads separately from request bodies" {
+  @async.with_timeout(5000, () => {
+    let server = @http.NativeServer::new(
+      port=0,
+      max_request_head_bytes=512,
+      max_request_body_bytes=1024,
+      headers_timeout_ms=2000,
+      request_timeout_ms=2000,
+      keep_alive_timeout_ms=2000,
+    )
+    let addr = "http://127.0.0.1:\{server.port()}"
+    let handled = Ref(0)
+    @async.with_task_group(group => {
+      group.spawn_bg(no_wait=true, () => {
+        server.run_forever((_req, body, conn) => {
+          handled.val += 1
+          let bytes = body.read_all()
+          conn.send_response(200, "OK")
+          conn.write(bytes)
+        })
+      })
+      let client = @http.Client::new(addr)
+      defer client.close()
+      let payload = "a".repeat(640)
+      let echoed = client.post("/echo", payload)
+      assert_eq(echoed.code, 200)
+      assert_eq(client.read_all().text(), payload)
+      let accepted = client.get("/health")
+      assert_eq(accepted.code, 200)
+      ignore(client.read_all())
+      let rejected = client.get("/health", extra_headers={
+        "X-Note-A": "a".repeat(260),
+        "X-Note-B": "b".repeat(260),
+      })
+      assert_eq(rejected.code, 431)
+      let (healthy, _) = @http.get(addr + "/health")
+      assert_eq(healthy.code, 200)
+      assert_eq(handled.val, 3)
+    })
+  })
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.3 - 2026-12-03
+
+- Add `http.NativeServer` with a 16 KiB default request-head limit that includes
+  the request line and header terminator. An over-limit request receives HTTP
+  431 and the connection closes. The transport checks the limit before handing
+  the request to Core HTTP for parsing.
+
 ## 0.7.2 - 2026-12-03
 
 - Enforce configured Native HTTP request body limits and request, header, and keep-alive deadlines. Request body limits count bytes read from the HTTP body, including streamed requests.
