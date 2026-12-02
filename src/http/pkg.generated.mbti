@@ -90,6 +90,14 @@ pub struct Cookie {
 pub fn Cookie::Cookie(String, String, path? : String, expires_raw? : String, max_age? : Int64, domain? : String, secure? : Bool, http_only? : Bool, extensions? : Array[String]) -> Self
 pub fn Cookie::to_repr(Self) -> @debug.Repr
 
+pub struct NativeServer {
+  // private fields
+}
+pub fn NativeServer::close(Self) -> Unit
+pub async fn NativeServer::new(host? : String, port? : Int32, headers? : Map[String, String], dual_stack? : Bool, reuse_addr? : Bool, max_request_head_bytes? : Int32, max_request_body_bytes? : Int32, request_timeout_ms? : Int32, keep_alive_timeout_ms? : Int32, headers_timeout_ms? : Int32) -> Self raise HttpError
+pub fn NativeServer::port(Self) -> Int32
+pub async fn NativeServer::run_forever(Self, async (Request, &@io.BinaryReader, ServerConnection) -> Unit, allow_failure? : Bool, max_connections? : Int32) -> Unit raise HttpError
+
 pub(all) struct Request {
   meth : RequestMethod
   path : String
