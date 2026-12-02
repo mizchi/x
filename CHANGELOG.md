@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2 - 2026-12-03
+
+- Enforce configured Native HTTP request body limits and request, header, and keep-alive deadlines. Request body limits count bytes read from the HTTP body, including streamed requests.
+- Reject oversized bodies before handing them to a handler when their declared length is already over the limit. Close connections promptly when a receive limit is reached.
+
 ## Unreleased
 
 - Target MoonBit v0.10.21. Core's `async/pipe` is now internal, so the native `mizchi/x/pipe` creates an OS pipe itself (`pipe(2)`) and drives both ends through `@async_fs`; `pipe()` is `async` on native.

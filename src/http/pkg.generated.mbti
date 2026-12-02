@@ -131,6 +131,7 @@ pub(all) struct Response {
 
 pub struct Server {
   inner : @moonbitlang/core/async/http.Server
+  // private fields
 }
 pub async fn Server::accept(Self) -> (ServerConnection, Addr) raise HttpError
 pub fn Server::addr(Self) -> Addr
